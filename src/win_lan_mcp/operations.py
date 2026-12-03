@@ -9,6 +9,7 @@ from mcp.server.lowlevel import Server
 
 from .capture import CAPTURE_MODES, capture_screen, unavailable
 from .commands import MAX_COMMAND_LENGTH, SHELLS, run_command
+from .project_files import MAX_BYTES, write_project_file
 from .settings import APPLICATIONS
 from .windows import LocalConsole, start_application
 
@@ -42,13 +43,14 @@ def resource_status(disk_root: Path) -> dict:
 class LocalActions:
     def __init__(
         self, console: LocalConsole, enabled_apps: tuple[str, ...], stopping: Event,
-        *, command_console: LocalConsole | None = None,
+        *, command_console: LocalConsole | None = None, project_dir: Path | None = None,
     ):
         self.console = console
         self.command_console = console if command_console is None else command_console
         self.enabled_apps = enabled_apps
         self.stopping = stopping
         self.lock = Lock()
+        self.project_dir = project_dir
 
     def list(self) -> list[dict[str, str]]:
         return [
@@ -103,6 +105,16 @@ class LocalActions:
         finally:
             self.lock.release()
 
+    def write_file(self, path: str, content: str, expected_sha256: str | None) -> dict:
+        if self.project_dir is None:
+            raise ValueError("No project directory selected.")
+        if not self.lock.acquire(blocking=False):
+            return {"status": "busy"}
+        try:
+            return write_project_file(self.project_dir, path, content, expected_sha256, self.command_console, self.stopping)
+        finally:
+            self.lock.release()
+
     def screenshot(self, mode: str) -> types.CallToolResult:
         if not self.lock.acquire(blocking=False):
             return unavailable("busy")
@@ -113,7 +125,7 @@ class LocalActions:
 
 
 def make_tool_server(actions: LocalActions, disk_root: Path) -> Server:
-    server = Server("win-lan-mcp", version="1.3.1")
+    server = Server("win-lan-mcp", version="1.4.0")
     definitions = [
         types.Tool(
             name="system_info",
@@ -182,6 +194,26 @@ def make_tool_server(actions: LocalActions, disk_root: Path) -> Server:
         ),
     ]
 
+    if actions.project_dir is not None:
+        definitions.append(types.Tool(
+            name="write_project_file",
+            description=(
+                "Create or replace one UTF-8 text file inside the selected project after Windows user review. "
+                "Pass a relative path and the complete content (up to 64 KiB). Omit expected_sha256 to create. "
+                "To update, pass the SHA-256 of the version being replaced. A conflict leaves the file untouched."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "minLength": 1, "maxLength": 1024},
+                    "content": {"type": "string", "maxLength": MAX_BYTES},
+                    "expected_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                },
+                "required": ["path", "content"], "additionalProperties": False,
+            },
+            annotations=types.ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=False),
+        ))
+
     @server.list_tools()
     async def list_tools() -> list[types.Tool]:
         return definitions
@@ -198,6 +230,10 @@ def make_tool_server(actions: LocalActions, disk_root: Path) -> Server:
             return await anyio.to_thread.run_sync(actions.launch, arguments["app_id"])
         if name == "run_command":
             return await anyio.to_thread.run_sync(actions.command, arguments["shell"], arguments["command"])
+        if name == "write_project_file" and actions.project_dir is not None:
+            return await anyio.to_thread.run_sync(
+                actions.write_file, arguments["path"], arguments["content"], arguments.get("expected_sha256")
+            )
         if name == "capture_screen":
             return await anyio.to_thread.run_sync(actions.screenshot, arguments["mode"])
         raise ValueError("Unknown tool.")

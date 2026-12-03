@@ -146,12 +146,18 @@ def windows_command(options) -> None:
 
     interface = actual_network(settings)
     check_server_certificate(directory, settings.endpoint, public.ca_pem)
+    project_dir = options.project_dir
+    if project_dir is not None:
+        project_dir = project_dir.expanduser().resolve(strict=True)
+        if not project_dir.is_dir() or project_dir == project_dir.parent or project_dir.drive.startswith("\\"):
+            raise ValueError("Укажите отдельную папку проекта на локальном диске Windows.")
+        print(f"Папка для записи файлов проекта: {project_dir}")
     print(f"Интерфейс: {interface}. Подсеть: {settings.network}.")
     print(f"MCP: {settings.endpoint.url}. Для остановки нажмите Ctrl+C.")
     if input("Введите START для запуска: ").strip() != "START" or not console.available():
         print("Запуск отменён.")
         return
-    if not serve(directory, settings, console):
+    if not serve(directory, settings, console, project_dir=project_dir):
         raise RuntimeError("MCP-сервер не запустился. Проверьте сообщения выше.")
 
 
@@ -190,6 +196,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--allow-rdp", action="store_true",
         help="Разрешить запуск сервера и подтверждение команд в текущем активном RDP-сеансе",
     )
+    start.add_argument("--project-dir", type=Path, help="Папка проекта для создания и обновления текстовых файлов")
     rotate = commands.add_parser("rotate-token", help="Windows: заменить токен после остановки сервера")
     for command in (setup, start, rotate):
         command.add_argument("--state-dir", type=Path, help="Папка состояния Windows")

@@ -19,7 +19,7 @@ from PIL import Image
 from zeroconf import IPVersion
 from zeroconf.asyncio import AsyncZeroconf
 
-from win_lan_mcp import operations
+from win_lan_mcp import operations, project_files
 from win_lan_mcp.capture import jpeg
 from win_lan_mcp.client import connect, tool_definitions
 from win_lan_mcp.discovery import advertisement, discover
@@ -73,8 +73,11 @@ def test_live_mdns_tls_http_and_stdio_bridge(tmp_path, token, monkeypatch):
             def available(self):
                 return False
 
-        apps = LocalActions(LockedConsole(), (), Event())
-        app = create_app(settings, make_tool_server(apps, tmp_path), announce=False)
+        console = LockedConsole()
+        root = tmp_path.resolve() / "project"
+        root.mkdir()
+        apps = LocalActions(console, (), Event(), project_dir=root)
+        app = create_app(settings, make_tool_server(apps, tmp_path), announce=False, project_files=True)
         server = uvicorn.Server(uvicorn.Config(
             app, host=address, port=endpoint.port, proxy_headers=False, ws="none",
             ssl_certfile=str(tmp_path / CERT_FILENAME), ssl_keyfile=str(tmp_path / KEY_FILENAME),
@@ -96,7 +99,7 @@ def test_live_mdns_tls_http_and_stdio_bridge(tmp_path, token, monkeypatch):
                 false_port = endpoint.model_copy(update={"port": endpoint.port - 1})
                 assert await discover(1.0, mdns_interface, expected=false_port) == []
                 async with connect(pairing, direct=False, seconds=1.5, interface=mdns_interface) as session:
-                    assert len(await tool_definitions(session)) == 6
+                    assert len(await tool_definitions(session)) == 7
                     assert (await session.call_tool("system_info")).structuredContent["architecture"]
                     assert (await session.call_tool("resource_status")).structuredContent["memory"]["total_bytes"] > 0
 
@@ -133,9 +136,15 @@ def test_live_mdns_tls_http_and_stdio_bridge(tmp_path, token, monkeypatch):
                 async with stdio_client(command) as (read, write):
                     async with ClientSession(read, write) as agent:
                         await agent.initialize()
-                        assert len(await tool_definitions(agent)) == 6
+                        assert len(await tool_definitions(agent)) == 7
                         denied = await agent.call_tool("run_command", {"shell": "cmd", "command": "ver"})
                         assert denied.structuredContent == {"status": "denied"}
+                        monkeypatch.setattr(console, "available", lambda: True)
+                        monkeypatch.setattr(project_files, "review_change", lambda *args: True)
+                        content = "данные\r\n" * 3000
+                        result = await agent.call_tool("write_project_file", {"path": "test.txt", "content": content})
+                        assert result.structuredContent["status"] == "created"
+                        assert (root / "test.txt").read_bytes() == content.encode()
                         screenshot = await agent.call_tool("capture_screen", {"mode": "window"})
                         assert not screenshot.isError
                         assert screenshot.content[0].mimeType == "image/jpeg"

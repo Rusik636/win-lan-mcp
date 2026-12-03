@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "win-lan-mcp"
-version = "1.3.1"
+version = "1.4.0"
 description = "Windows MCP tools and authenticated LAN discovery for a local Mac agent"
 readme = "README.md"
 requires-python = ">=3.12,<3.16"

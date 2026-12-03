@@ -39,7 +39,8 @@ async def connect(pairing: Pairing, *, direct: bool, seconds: float, interface: 
 
 async def tool_definitions(session: ClientSession) -> list[types.Tool]:
     result = await session.list_tools()
-    if result.nextCursor or {tool.name for tool in result.tools} != TOOL_NAMES:
+    names = {tool.name for tool in result.tools}
+    if result.nextCursor or len(names) != len(result.tools) or names not in (TOOL_NAMES, TOOL_NAMES | {"write_project_file"}):
         raise RuntimeError("Набор инструментов сервера отличается от ожидаемого.")
     return result.tools
 
@@ -60,7 +61,8 @@ async def check(pairing: Pairing, **options) -> None:
 async def bridge(pairing: Pairing, **options) -> None:
     async with connect(pairing, **options) as remote:
         definitions = await tool_definitions(remote)
-        server = Server("win-lan-mcp-bridge", version="1.3.1")
+        enabled = {tool.name for tool in definitions}
+        server = Server("win-lan-mcp-bridge", version="1.4.0")
 
         @server.list_tools()
         async def list_tools() -> list[types.Tool]:
@@ -68,7 +70,7 @@ async def bridge(pairing: Pairing, **options) -> None:
 
         @server.call_tool()
         async def call_tool(name: str, arguments: dict) -> types.CallToolResult:
-            if name not in TOOL_NAMES:
+            if name not in enabled:
                 raise ValueError("Unknown tool.")
             return await remote.call_tool(name, arguments)
 

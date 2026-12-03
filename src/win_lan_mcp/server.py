@@ -12,19 +12,20 @@ from starlette.routing import Router
 
 from .discovery import advertise
 from .operations import LocalActions, make_tool_server
+from .project_files import MAX_BYTES
 from .security import RequestGuard
 from .settings import CERT_FILENAME, CONFIG_FILENAME, KEY_FILENAME, ServerSettings
 from .windows import LocalConsole
 
 
-def create_app(settings: ServerSettings, server: Server, *, announce: bool = True) -> RequestGuard:
+def create_app(settings: ServerSettings, server: Server, *, announce: bool = True, project_files: bool = False) -> RequestGuard:
     # The outer guard validates exact Host and Origin before the SDK sees any request.
     manager = StreamableHTTPSessionManager(
         app=server,
         stateless=True,
         json_response=True,
         security_settings=TransportSecuritySettings(enable_dns_rebinding_protection=False),
-        max_request_body_size=16_384,
+        max_request_body_size=16_384 + (6 * MAX_BYTES if project_files else 0),
     )
 
     @asynccontextmanager
@@ -54,7 +55,7 @@ class ForegroundServer(uvicorn.Server):
         super().handle_exit(sig, frame)
 
 
-def serve(directory: Path, settings: ServerSettings, console: LocalConsole) -> bool:
+def serve(directory: Path, settings: ServerSettings, console: LocalConsole, *, project_dir: Path | None = None) -> bool:
     stopping = Event()
     endpoint = settings.endpoint
     # Bind before announcing. Refuse to share the port with another Windows process.
@@ -68,9 +69,9 @@ def serve(directory: Path, settings: ServerSettings, console: LocalConsole) -> b
             raise ValueError("Настройки интерфейса изменились. Запустите serve заново.")
 
         physical_console = LocalConsole() if console.allow_rdp else console
-        apps = LocalActions(physical_console, current.enabled_apps, stopping, command_console=console)
+        apps = LocalActions(physical_console, current.enabled_apps, stopping, command_console=console, project_dir=project_dir)
         disk = Path(console.application_path("").anchor)
-        app = create_app(current, make_tool_server(apps, disk))
+        app = create_app(current, make_tool_server(apps, disk), project_files=project_dir is not None)
         config = uvicorn.Config(
             app,
             host=str(endpoint.address),
