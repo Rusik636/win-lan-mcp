@@ -7,7 +7,7 @@ name = "win-lan-mcp"
 version = "1.2.0"
 description = "Windows MCP tools and authenticated LAN discovery for a local Mac agent"
 readme = "README.md"
-requires-python = ">=3.12,<3.15"
+requires-python = ">=3.12,<3.16"
 dependencies = [
   "anyio>=4.5,<5",
   "cryptography==51.0.0",

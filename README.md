@@ -13,10 +13,10 @@
 
 ## 1. Установите сервер на Windows
 
-Нужны Windows 10 Pro x64, актуальный Python 3.13 x64 с поддержкой Tcl/Tk и обычная учётная запись Windows. В установщике Python оставьте выбранным компонент «tcl/tk and IDLE». Распакуйте проект на оба компьютера. Выполните в **обычном** PowerShell на физической локальной консоли Windows, в папке проекта:
+Нужны Windows 10 Pro x64, Python 3.12–3.15 x64 с поддержкой Tcl/Tk и обычная учётная запись Windows. В примере используется Python 3.15. Если у вас Python 3.13, укажите `py -3.13` при создании окружения. В установщике Python оставьте выбранным компонент «tcl/tk and IDLE». Распакуйте проект на оба компьютера. Выполните в **обычном** PowerShell на физической локальной консоли Windows, в папке проекта:
 
 ~~~powershell
-py -3.13 -m venv .venv
+py -3.15 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install .
 Get-NetIPAddress -AddressFamily IPv4 | Format-Table InterfaceAlias,IPAddress,PrefixLength
 Get-NetConnectionProfile | Format-Table InterfaceAlias,NetworkCategory
