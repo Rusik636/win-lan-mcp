@@ -16,6 +16,7 @@ from .windows import LocalConsole
 
 MAX_BYTES = 64 * 1024
 REVIEW_SECONDS = 35
+FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000  # Windows SDK, not exported by win32con
 DEVICE_NAME = re.compile(r"(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[0-9¹²³])", re.I)
 
 
@@ -57,7 +58,7 @@ def prepare_parent(root: Path, target: Path, locks: ExitStack, *, create: bool) 
             handle = win32file.CreateFile(
                 str(directory), 0, win32con.FILE_SHARE_READ,
                 None, win32con.OPEN_EXISTING,
-                win32con.FILE_FLAG_BACKUP_SEMANTICS | win32con.FILE_FLAG_OPEN_REPARSE_POINT, None,
+                win32con.FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, None,
             )
             locks.callback(handle.Close)
             attrs = win32file.GetFileInformationByHandle(handle)[0]
@@ -80,7 +81,7 @@ def current_bytes(target: Path) -> bytes | None:
 
         handle = win32file.CreateFile(
             str(target), win32con.GENERIC_READ, win32con.FILE_SHARE_READ, None,
-            win32con.OPEN_EXISTING, win32con.FILE_FLAG_OPEN_REPARSE_POINT, None,
+            win32con.OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, None,
         )
         try:
             attrs, _, _, _, _, high, size, links, *_ = win32file.GetFileInformationByHandle(handle)
