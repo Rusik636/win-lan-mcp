@@ -160,13 +160,17 @@ def write_project_file(root: Path, relative: str, content: str, expected: str | 
                     os.link(temp, target)
             except FileExistsError:
                 return {"status": "conflict"}
-        else:
-            if os.name == "nt":
-                # Preserve destination security descriptors and other file metadata.
-                import win32file
+        elif os.name == "nt":
+            # Use the native API so the destination retains its security descriptor.
+            import ctypes
+            from ctypes import wintypes
 
-                win32file.ReplaceFile(str(target), str(temp), None, 0)
-            else:
-                os.replace(temp, target)
+            replace = ctypes.WinDLL("kernel32", use_last_error=True).ReplaceFileW
+            replace.argtypes = [wintypes.LPCWSTR] * 3 + [wintypes.DWORD, wintypes.LPVOID, wintypes.LPVOID]
+            replace.restype = wintypes.BOOL
+            if not replace(str(target), str(temp), None, 0, None, None):
+                raise ctypes.WinError(ctypes.get_last_error())
+        else:
+            os.replace(temp, target)
     return {"status": "created" if before is None else "updated", "path": relative,
             "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
