@@ -75,3 +75,48 @@ def test_rdp_disconnect_after_approval_denies_command(tmp_path, monkeypatch):
     command_console.confirm.assert_called_once()
     runner.assert_not_called()
     assert not physical.mock_calls
+
+
+def test_first_run_in_rdp(tmp_path, monkeypatch, capsys):
+    import socket
+    from win_lan_mcp import cli
+
+    directory = tmp_path / "WinLanMCP"
+    state_dir = ["--state-dir", str(directory)]
+    console = Mock()
+    console.available.return_value = True
+    console.is_elevated.return_value = False
+    factory = Mock(return_value=console)
+    monkeypatch.setattr(cli, "LocalConsole", factory)
+    address = SimpleNamespace(family=socket.AF_INET, address="192.168.10.8", netmask="255.255.255.128")
+    monkeypatch.setattr(cli.psutil, "net_if_addrs", lambda: {"Ethernet": [address]})
+    start = Mock(return_value=True)
+    monkeypatch.setattr(cli, "serve", start)
+
+    assert cli.main(["serve", "--allow-rdp", *state_dir]) == 1
+    assert "init --allow-rdp" in capsys.readouterr().err
+    answers = iter(("1", "START"))
+    monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
+    assert cli.main(["init", "--allow-rdp", *state_dir]) == 0
+    factory.assert_called_with(allow_rdp=True)
+    original = (directory / cli.KEY_FILENAME).read_bytes()
+    assert cli.main(["init", "--allow-rdp", *state_dir]) == 1
+    assert (directory / cli.KEY_FILENAME).read_bytes() == original
+    assert cli.main(["serve", "--allow-rdp", *state_dir]) == 0
+    saved_dir, settings, active_console = start.call_args.args
+    assert saved_dir == directory and active_console is console
+    assert str(settings.endpoint.address) == address.address
+    assert str(settings.network) == "192.168.10.0/25"
+
+
+def test_init_aborts_if_session_disconnected_during_selection(tmp_path, monkeypatch):
+    from win_lan_mcp import cli
+
+    console = Mock()
+    console.is_elevated.return_value = False
+    console.available.side_effect = [True, False]
+    monkeypatch.setattr(cli, "LocalConsole", lambda **kwargs: console)
+    monkeypatch.setattr(cli, "choose_lan", lambda: ("192.168.10.8", "192.168.10.0/24"))
+    directory = tmp_path / "new"
+    assert cli.main(["init", "--allow-rdp", "--state-dir", str(directory)]) == 1
+    assert not directory.exists()

@@ -113,7 +113,7 @@ class LocalActions:
 
 
 def make_tool_server(actions: LocalActions, disk_root: Path) -> Server:
-    server = Server("win-lan-mcp", version="1.3.0")
+    server = Server("win-lan-mcp", version="1.3.1")
     definitions = [
         types.Tool(
             name="system_info",

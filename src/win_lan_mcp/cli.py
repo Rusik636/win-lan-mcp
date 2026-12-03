@@ -29,6 +29,7 @@ from .settings import (
     CONNECTION_FILENAME,
     DEFAULT_PORT,
     KEY_FILENAME,
+    PRIVATE_RANGES,
     TOKEN,
     Endpoint,
     Pairing,
@@ -41,15 +42,35 @@ from .settings import (
 from .windows import LocalConsole
 
 
-def actual_network(settings: ServerSettings) -> str:
-    endpoint = settings.endpoint
-    for interface, addresses in psutil.net_if_addrs().items():
+def ipv4_interfaces():
+    for name, addresses in psutil.net_if_addrs().items():
         for info in addresses:
-            if info.family == socket.AF_INET and info.address == str(endpoint.address) and info.netmask:
-                subnet = ipaddress.IPv4Network(f"{info.address}/{info.netmask}", strict=False)
-                if subnet == settings.network:
-                    return interface
+            if info.family == socket.AF_INET and info.netmask:
+                yield name, ipaddress.IPv4Interface(f"{info.address}/{info.netmask}")
+
+
+def actual_network(settings: ServerSettings) -> str:
+    for name, interface in ipv4_interfaces():
+        if interface.ip == settings.endpoint.address and interface.network == settings.network:
+            return name
     raise ValueError("Проверьте IPv4-адрес Windows и CIDR сети: такой локальный интерфейс не найден.")
+
+
+def choose_lan() -> tuple[str, str]:
+    choices = [
+        (name, interface) for name, interface in ipv4_interfaces()
+        if interface.network.prefixlen < 32
+        and any(interface.network.subnet_of(private) for private in PRIVATE_RANGES)
+    ]
+    if not choices:
+        raise ValueError("Для настройки нужен интерфейс с частным IPv4 и маской локальной сети.")
+    for index, (name, interface) in enumerate(choices, start=1):
+        print(f"{index}. {name}   IPv4 {interface.ip}   подсеть {interface.network}")
+    choice = input("Введите номер интерфейса для подключения с Mac: ").strip()
+    if choice not in {str(n) for n in range(1, len(choices) + 1)}:
+        raise ValueError("Неверный номер интерфейса. Запустите init ещё раз.")
+    interface = choices[int(choice) - 1][1]
+    return str(interface.ip), str(interface.network)
 
 
 def print_pairing(public: PublicConnection, directory: Path, token: str) -> None:
@@ -68,8 +89,6 @@ def initialize(options, directory: Path) -> None:
     ca_pem, certificate, key = issue_certificates(endpoint)
     public = PublicConnection(endpoint=endpoint, ca_pem=ca_pem)
     directory.parent.mkdir(parents=True, exist_ok=True)
-    if directory.exists():
-        raise FileExistsError(f"Папка состояния уже существует: {directory}")
     with tempfile.TemporaryDirectory(prefix="win-lan-mcp-", dir=directory.parent) as temp:
         staging = Path(temp) / "state"
         staging.mkdir()
@@ -83,21 +102,36 @@ def initialize(options, directory: Path) -> None:
 
 
 def windows_command(options) -> None:
-    allow_rdp = options.command == "serve" and options.allow_rdp
+    allow_rdp = getattr(options, "allow_rdp", False)
     console = LocalConsole(allow_rdp=allow_rdp)
     if not console.available():
         if allow_rdp:
             raise RuntimeError("Откройте CMD или PowerShell в активном разблокированном сеансе Windows.")
-        hint = " Для запуска через RDP используйте serve --allow-rdp." if options.command == "serve" else ""
+        hint = f" Для работы через RDP используйте {options.command} --allow-rdp." if options.command in {"init", "serve"} else ""
         raise RuntimeError("Откройте CMD или PowerShell на разблокированной физической консоли Windows." + hint)
     if console.is_elevated():
         raise RuntimeError("Запустите эту команду в обычном CMD или PowerShell без прав администратора.")
 
     directory = (options.state_dir or server_dir()).expanduser().resolve()
     if options.command == "init":
+        if (options.address is None) != (options.network is None):
+            raise ValueError("Укажите --address и --network вместе или выберите интерфейс в меню init.")
+        if directory.exists():
+            raise FileExistsError(f"Папка состояния уже существует: {directory}")
+        if options.address is None:
+            options.address, options.network = choose_lan()
+        if not console.available():
+            raise RuntimeError("Сеанс больше недоступен. Повторите init после разблокировки.")
         initialize(options, directory)
         return
-    settings = ServerSettings.model_validate_json((directory / CONFIG_FILENAME).read_bytes())
+    config = directory / CONFIG_FILENAME
+    if not config.is_file():
+        if directory.exists():
+            raise ValueError(f"В папке {directory} отсутствует {CONFIG_FILENAME}. Проверьте путь --state-dir или восстановите конфигурацию.")
+        init = "init --allow-rdp" if allow_rdp else "init"
+        raise ValueError(f"Папка настроек {directory} не найдена. Для первого запуска выполните {init}. "
+                         "Для существующей конфигурации укажите её папку через --state-dir.")
+    settings = ServerSettings.model_validate_json(config.read_bytes())
     public = PublicConnection.model_validate_json((directory / CONNECTION_FILENAME).read_bytes())
     if settings.endpoint != public.endpoint:
         raise ValueError("Адрес, порт или ID отличаются от публичного файла подключения.")
@@ -147,8 +181,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="win-lan-mcp", description="Локальный MCP для Windows и Mac")
     commands = parser.add_subparsers(dest="command", required=True)
     setup = commands.add_parser("init", help="Windows: создать ключи, настройки и токен")
-    setup.add_argument("--address", required=True, help="IPv4-адрес Windows")
-    setup.add_argument("--network", required=True, help="Фактическая IPv4-подсеть в CIDR")
+    setup.add_argument("--address", help="IPv4-адрес Windows")
+    setup.add_argument("--network", help="Фактическая IPv4-подсеть в CIDR")
+    setup.add_argument("--allow-rdp", action="store_true", help="Разрешить начальную настройку в своём активном RDP-сеансе")
     setup.add_argument("--port", type=int, default=DEFAULT_PORT)
     start = commands.add_parser("serve", help="Windows: запустить сервер в локальной консоли")
     start.add_argument(
