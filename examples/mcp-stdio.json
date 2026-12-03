@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "win_lan": {
+      "command": "/Users/YOUR_USER/win-lan-mcp/.venv/bin/python",
+      "args": ["-m", "win_lan_mcp", "bridge"]
+    }
+  }
+}

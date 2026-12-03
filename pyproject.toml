@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "win-lan-mcp"
+version = "1.2.0"
+description = "Windows MCP tools and authenticated LAN discovery for a local Mac agent"
+readme = "README.md"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+  "anyio>=4.5,<5",
+  "cryptography==51.0.0",
+  "httpx==0.29.0",
+  "mcp==1.30.0",
+  "Pillow==13.0.0; sys_platform == 'win32'",
+  "psutil==7.2.2",
+  "pywin32>=306; sys_platform == 'win32'",
+  "pydantic>=2.11,<3",
+  "starlette==1.10.0",
+  "uvicorn==0.55.0",
+  "zeroconf==0.154.0",
+]
+
+[project.optional-dependencies]
+test = ["pytest==9.2.0", "Pillow==13.0.0"]
+
+[project.scripts]
+win-lan-mcp = "win_lan_mcp.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
