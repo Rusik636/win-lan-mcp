@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
 from typing import BinaryIO
+from uuid import uuid4
 
 import psutil
 
@@ -37,7 +38,7 @@ def run_command(shell: str, executable: Path, command: str, stopping: Event) -> 
         args = [str(executable), "-NoLogo", "-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-Command", script]
         encoding = "utf-8"
 
-    job = win32job.CreateJobObject(None, None)
+    job = win32job.CreateJobObject(None, f"WinLanMCP-{uuid4().hex}")
     try:
         limits = win32job.QueryInformationJobObject(job, win32job.JobObjectExtendedLimitInformation)
         limits["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
