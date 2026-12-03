@@ -83,11 +83,15 @@ def initialize(options, directory: Path) -> None:
 
 
 def windows_command(options) -> None:
-    console = LocalConsole()
+    allow_rdp = options.command == "serve" and options.allow_rdp
+    console = LocalConsole(allow_rdp=allow_rdp)
     if not console.available():
-        raise RuntimeError("Откройте PowerShell на разблокированной локальной консоли Windows.")
+        if allow_rdp:
+            raise RuntimeError("Откройте CMD или PowerShell в активном разблокированном сеансе Windows.")
+        hint = " Для запуска через RDP используйте serve --allow-rdp." if options.command == "serve" else ""
+        raise RuntimeError("Откройте CMD или PowerShell на разблокированной физической консоли Windows." + hint)
     if console.is_elevated():
-        raise RuntimeError("Запустите эту команду в обычном PowerShell без прав администратора.")
+        raise RuntimeError("Запустите эту команду в обычном CMD или PowerShell без прав администратора.")
 
     directory = (options.state_dir or server_dir()).expanduser().resolve()
     if options.command == "init":
@@ -147,6 +151,10 @@ def build_parser() -> argparse.ArgumentParser:
     setup.add_argument("--network", required=True, help="Фактическая IPv4-подсеть в CIDR")
     setup.add_argument("--port", type=int, default=DEFAULT_PORT)
     start = commands.add_parser("serve", help="Windows: запустить сервер в локальной консоли")
+    start.add_argument(
+        "--allow-rdp", action="store_true",
+        help="Разрешить запуск сервера и подтверждение команд в текущем активном RDP-сеансе",
+    )
     rotate = commands.add_parser("rotate-token", help="Windows: заменить токен после остановки сервера")
     for command in (setup, start, rotate):
         command.add_argument("--state-dir", type=Path, help="Папка состояния Windows")

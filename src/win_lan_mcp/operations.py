@@ -40,8 +40,12 @@ def resource_status(disk_root: Path) -> dict:
 
 
 class LocalActions:
-    def __init__(self, console: LocalConsole, enabled_apps: tuple[str, ...], stopping: Event):
+    def __init__(
+        self, console: LocalConsole, enabled_apps: tuple[str, ...], stopping: Event,
+        *, command_console: LocalConsole | None = None,
+    ):
         self.console = console
+        self.command_console = console if command_console is None else command_console
         self.enabled_apps = enabled_apps
         self.stopping = stopping
         self.lock = Lock()
@@ -85,15 +89,15 @@ class LocalActions:
         if not self.lock.acquire(blocking=False):
             return {"status": "busy"}
         try:
-            if self.stopping.is_set() or not self.console.available():
+            if self.stopping.is_set() or not self.command_console.available():
                 return {"status": "denied"}
-            executable = self.console.application_path(SHELLS[shell])
+            executable = self.command_console.application_path(SHELLS[shell])
             if not executable.is_file():
                 return {"status": "unavailable"}
             request = f"Выполнить команду в {shell} и отправить её вывод агенту?\n\n{command}\n"
-            if not self.console.confirm(request, self.stopping):
+            if not self.command_console.confirm(request, self.stopping):
                 return {"status": "denied"}
-            if self.stopping.is_set() or not self.console.available():
+            if self.stopping.is_set() or not self.command_console.available():
                 return {"status": "denied"}
             return run_command(shell, executable, command, self.stopping)
         finally:
@@ -109,7 +113,7 @@ class LocalActions:
 
 
 def make_tool_server(actions: LocalActions, disk_root: Path) -> Server:
-    server = Server("win-lan-mcp", version="1.2.0")
+    server = Server("win-lan-mcp", version="1.3.0")
     definitions = [
         types.Tool(
             name="system_info",

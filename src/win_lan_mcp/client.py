@@ -60,7 +60,7 @@ async def check(pairing: Pairing, **options) -> None:
 async def bridge(pairing: Pairing, **options) -> None:
     async with connect(pairing, **options) as remote:
         definitions = await tool_definitions(remote)
-        server = Server("win-lan-mcp-bridge", version="1.2.0")
+        server = Server("win-lan-mcp-bridge", version="1.3.0")
 
         @server.list_tools()
         async def list_tools() -> list[types.Tool]:

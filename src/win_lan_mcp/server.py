@@ -67,7 +67,8 @@ def serve(directory: Path, settings: ServerSettings, console: LocalConsole) -> b
         if current.endpoint != endpoint or current.network != settings.network:
             raise ValueError("Настройки интерфейса изменились. Запустите serve заново.")
 
-        apps = LocalActions(console, current.enabled_apps, stopping)
+        physical_console = LocalConsole() if console.allow_rdp else console
+        apps = LocalActions(physical_console, current.enabled_apps, stopping, command_console=console)
         disk = Path(console.application_path("").anchor)
         app = create_app(current, make_tool_server(apps, disk))
         config = uvicorn.Config(

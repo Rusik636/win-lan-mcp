@@ -12,13 +12,14 @@ CONFIRMATION_SECONDS = 20
 
 
 class LocalConsole:
-    """The physical Windows console must own the unlocked input desktop."""
+    """Access to the input desktop in the server process's own Windows session."""
 
-    def __init__(self):
+    def __init__(self, *, allow_rdp: bool = False):
         if sys.platform != "win32":
             raise RuntimeError("Эта команда предназначена для Windows.")
         import msvcrt
 
+        self.allow_rdp = allow_rdp
         self.keyboard = msvcrt
         self.kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         self.user = ctypes.WinDLL("user32", use_last_error=True)
@@ -45,8 +46,7 @@ class LocalConsole:
         session_id = wintypes.DWORD()
         if not self.kernel.ProcessIdToSessionId(os.getpid(), ctypes.byref(session_id)):
             return False
-        active_id = self.kernel.WTSGetActiveConsoleSessionId()
-        if active_id in (0, 0xFFFFFFFF) or session_id.value != active_id:
+        if not self.session_available(session_id.value):
             return False
 
         desktop_read_objects = 0x0001
@@ -65,6 +65,25 @@ class LocalConsole:
             )
         finally:
             self.user.CloseDesktop(desktop)
+
+    def session_available(self, session_id: int) -> bool:
+        if session_id in (0, 0xFFFFFFFF):
+            return False
+        if session_id == self.kernel.WTSGetActiveConsoleSessionId():
+            return True
+        if not self.allow_rdp:
+            return False
+
+        import pywintypes
+        import win32ts
+
+        server = win32ts.WTS_CURRENT_SERVER_HANDLE
+        try:
+            protocol = win32ts.WTSQuerySessionInformation(server, session_id, win32ts.WTSClientProtocolType)
+            state = win32ts.WTSQuerySessionInformation(server, session_id, win32ts.WTSConnectState)
+        except pywintypes.error:
+            return False
+        return protocol == win32ts.WTS_PROTOCOL_TYPE_RDP and state == win32ts.WTSActive
 
     def is_elevated(self) -> bool:
         return bool(self.shell.IsUserAnAdmin())
